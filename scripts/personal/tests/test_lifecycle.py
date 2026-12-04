@@ -198,6 +198,35 @@ class LifecycleTest(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 installer.unregister("registry", Path("broken.app"))
 
+    def test_prune_snapshots_keeps_latest_installed_and_preserves_protected_or_non_installed(self):
+        snapshots = self.root / "Updates"
+        for name, state in [
+            ("20261101-000001-aaaaaaaa", "installed"),
+            ("20261102-000001-bbbbbbbb", "installed"),
+            ("20261103-000001-cccccccc", "failed"),
+            ("20261104-000001-dddddddd", "installed"),
+            ("20261105-000001-eeeeeeee", "installed"),
+            ("20261106-000001-ffffffff", "installed"),
+        ]:
+            lifecycle.write_json(snapshots / name / "update.json", {"state": state})
+        (snapshots / "20261100-000001-00000000").mkdir(parents=True)
+        lifecycle.write_json(snapshots / "20261100-000001-00000000" / "update.json", {"state": "installed"})
+        (snapshots / "20261100-000001-00000000" / "INCOMPLETE").touch()
+        removed = lifecycle.prune_snapshots(snapshots, keep=3, protected=[snapshots / "20261101-000001-aaaaaaaa"])
+        self.assertEqual([path.name for path in removed], ["20261102-000001-bbbbbbbb"])
+        remaining = sorted(path.name for path in snapshots.iterdir())
+        self.assertEqual(
+            remaining,
+            [
+                "20261100-000001-00000000",
+                "20261101-000001-aaaaaaaa",
+                "20261103-000001-cccccccc",
+                "20261104-000001-dddddddd",
+                "20261105-000001-eeeeeeee",
+                "20261106-000001-ffffffff",
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

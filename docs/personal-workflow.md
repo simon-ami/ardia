@@ -163,7 +163,7 @@ After merge, fast-forward local `main`; no rebuild is needed if program inputs a
 If a deployed update fails, stop and inspect. Do not silently downgrade a potentially migrated profile.
 On user request, stop the personal app, preserve the failed current state, and restore the app, profile,
 preferences, and CLI reference from the same update snapshot. Restoring only an old executable is insufficient.
-Snapshots and the original migration backup stay private and out of Git. Do not delete them automatically.
+Snapshots and the original migration backup stay private and out of Git. Never delete the original migration backup automatically; after each successful install, `install-app.py` keeps the 3 newest installed update snapshots plus any failed or incomplete snapshots and prunes older installed ones.
 
 ## Maintenance and update record
 

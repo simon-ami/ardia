@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import uuid
 
-from lifecycle import app_inputs, cli_inputs, read_json, runtime_digest, snapshot_profile, tree_layout, validate_candidate, write_json
+from lifecycle import app_inputs, cli_inputs, prune_snapshots, read_json, runtime_digest, snapshot_profile, tree_layout, validate_candidate, write_json
 
 
 def run(*args, **kwargs):
@@ -137,8 +137,11 @@ def main():
                 transaction["state"] = "failed"
                 write_json(snapshot / "update.json", transaction)
                 raise
+        pruned = prune_snapshots(snapshots, keep=3, protected=[snapshot])
     print(f"installed: {destination}")
     print(f"profile backup: {snapshot}")
+    if pruned:
+        print(f"pruned old backups: {len(pruned)}")
     print("Registered HTTP and HTTPS support. The default browser was not changed.")
 
 
