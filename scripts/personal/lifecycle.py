@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -137,3 +138,29 @@ def snapshot_profile(profile, destination, preferences):
     except BaseException:
         (destination / "INCOMPLETE").touch()
         raise
+
+
+def prune_snapshots(snapshots, keep=3, protected=None):
+    if keep < 1 or not snapshots.is_dir():
+        return []
+    protected_paths = {Path(path).resolve() for path in (protected or ())}
+    installed = []
+    for entry in sorted(snapshots.iterdir(), key=lambda path: path.name, reverse=True):
+        if entry.is_symlink() or not entry.is_dir():
+            continue
+        record_path = entry / "update.json"
+        if not record_path.is_file() or (entry / "INCOMPLETE").exists():
+            continue
+        try:
+            state = read_json(record_path).get("state")
+        except (OSError, json.JSONDecodeError):
+            continue
+        if state == "installed":
+            installed.append(entry)
+    removed = []
+    for entry in installed[keep:]:
+        if entry.resolve() in protected_paths:
+            continue
+        shutil.rmtree(entry)
+        removed.append(entry)
+    return removed
