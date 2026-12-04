@@ -117,26 +117,22 @@ Script source files stay shared; update an installed userscript only when its so
 
 ## Installed agent skills
 
-For upstream or CLI updates, find installed Ardia skills on this Mac with this zsh command.
-It searches existing agent skill directories, follows shared symlinks, and includes hidden files:
-
-```zsh
-rg -l --hidden --no-ignore -L -i 'ardia(-personal)?' \
-  ~/.agents/skills(N) ~/.claude/skills(N) ~/.codex/skills(N) \
-  ~/.config/opencode/skills(N) ~/.cursor/skills(N) ~/.gemini/skills(N) -g SKILL.md
-```
-
 The personal build fetches the macOS CLI artifact pinned in `apps/browser/official-plugins.json`,
 checks its SHA-256, and applies the isolation changes in `scripts/personal/prepare-cli.py`.
 For each pin change, check the upstream launcher, profile and endpoint selection, Keychain service,
 CLI state, helper installation paths, and bundled skill examples. A missing artifact or changed
 isolation patch blocks activation. Keep the app and CLI paired through the signed build record.
 
-Inspect project skill directories and the records under `~/Library/Application Support/Ardia Personal/CLI`.
-Compare installed skills with the prepared personal bundle before activation. After activation, update
-only the installed personal copies. Back up local changes and preserve them. Review companion changes
-before using `skills refresh`, which can also update the Cua Driver skill.
-Keep the skill name `ardia` and use `ardia-personal` in command examples and tool permissions.
+For upstream or CLI updates, update the Ardia skill only in `~/.config/magpie/library/skills`
+(`~/.config/magpie/library/skills/ardia`). Magpie makes it available to the actual agents, so do not
+update individual agent skill directories (`~/.agents/skills`, `~/.claude/skills`, `~/.codex/skills`,
+etc.) directly or run `skills refresh` against them. Because the personal CLI command is
+`ardia-personal` rather than upstream `ardia`, every upstream skill update must be adapted: keep the
+skill name `ardia`, but rewrite CLI invocations and tool permissions to `ardia-personal`.
+`prepare-cli.py` writes the adapted `SKILL.md` to `apps/browser/build-personal-cli/current/skill/SKILL.md`;
+also rewrite any accompanying `references/*.md` files to use `ardia-personal`. Compare the Magpie
+skill with the prepared personal bundle before activation, update it after activation, and back up
+and preserve local changes.
 
 ## Fork CI
 
