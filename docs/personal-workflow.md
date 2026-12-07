@@ -24,6 +24,14 @@ For copies, name what stays shared and what becomes independent.
 
 ## Upstream update
 
+### Security-update fast path (React Native / Chromium engine)
+
+1. When the user asks to check for or apply a security update, run `python3 scripts/personal/security-update.py check` first. It is read-only and checks the newest published stable `vX.Y.Z` release against three gates: pure engine/security `scope` (no GPUI/Rust or UI/custom-feature changes), zero-conflict `merge`, and a downloadable macOS `prebuilt_engine` asset.
+2. Report the script output first (status, target tag/commit, Chromium version, gate results, any newly added upstream workflows, and recommendations). Do not start fixing blockers, resolving conflicts, building, installing, or pushing automatically; ask the user how to proceed first.
+3. Once the user approves an eligible update, run `python3 scripts/personal/security-update.py apply` to merge onto `update/upstream-<version>` and run the personal unit tests, then proceed with local build/sign/install and PR delivery. After pushing, run `python3 scripts/personal/security-update.py disable-upstream-workflows` if the release added new upstream workflows.
+
+### Full upstream update
+
 1. Fetch release metadata and refs. Select the newest published stable release by version order.
    Do not use nightlies or `main` unless the user explicitly requests them.
    Resolve the tag to a full commit; record both. Ask if release order is ambiguous.
