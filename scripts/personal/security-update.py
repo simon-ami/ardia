@@ -1,16 +1,28 @@
 import argparse
 import configparser
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 UPSTREAM_REPO = "mantrakp04/ardia"
 FORK_REPO = "simon-ami/ardia"
 FORK_ACTIVE_WORKFLOW = ".github/workflows/ci.yml"
+HELIUM_REPO = "imputnet/helium-chromium"
+HELIUM_PINS_PATH = "engine/patches/build/helium-pins.ini"
 PBXPROJ_PATH = "apps/browser/macos/Ardia.xcodeproj/project.pbxproj"
+CHROMIUM_STABLE_URL = (
+    "https://versionhistory.googleapis.com/v1/chrome/platforms/mac/channels/stable/versions"
+    "?order_by=version%20desc&page_size=20"
+)
+CHROMIUM_RELEASES_URL = "https://chromiumdash.appspot.com/fetch_releases?channel=Stable&platform=Mac&num={num}"
+CHROME_RELEASES_FEED_URL = "https://chromereleases.googleblog.com/feeds/posts/default?alt=json&max-results=100"
+STABLE_DESKTOP_POST_TITLE = "Stable Channel Update for Desktop"
 ALLOWED_PREFIXES = (
     "engine/",
     "packages/ardiacore/",
@@ -30,6 +42,9 @@ GPUI_FILES = (
     "Cargo.lock",
 )
 STABLE_TAG_PATTERN = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+CHROMIUM_VERSION_PATTERN = re.compile(r"^(\d+)\.(\d+)\.(\d+)\.(\d+)$")
+CHROMIUM_VERSION_SEARCH = re.compile(r"\b(\d{3}\.\d+\.\d+\.\d+)\b")
+SECURITY_FIX_COUNT_PATTERN = re.compile(r"This update includes\s*([\d,]+)\s*security fix", re.IGNORECASE)
 PBXPROJ_VERSION_LINE = re.compile(r"^[+-]\s*(MARKETING_VERSION|CURRENT_PROJECT_VERSION)\s*=\s*[^;]+;\s*$")
 
 
@@ -121,6 +136,208 @@ def find_prebuilt_engine_row(tsv_text, engine_key):
     return None
 
 
+def parse_chromium_version_tuple(version):
+    if not version:
+        return None
+    match = CHROMIUM_VERSION_PATTERN.fullmatch(version.strip())
+    if not match:
+        return None
+    return tuple(int(part) for part in match.groups())
+
+
+def parse_helium_pins(ini_text):
+    parser = configparser.ConfigParser()
+    parser.read_string(ini_text)
+    pins = {}
+    if parser.has_option("chromium", "version"):
+        pins["chromium_version"] = parser.get("chromium", "version").strip()
+    if parser.has_option("helium-chromium", "tag"):
+        pins["helium_tag"] = parser.get("helium-chromium", "tag").strip()
+    return pins
+
+
+def fetch_text(url, timeout=20):
+    request = urllib.request.Request(url, headers={"User-Agent": "ardia-security-update-check"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read().decode("utf-8")
+
+
+def fetch_latest_chromium_stable(timeout=20):
+    payload = json.loads(fetch_text(CHROMIUM_STABLE_URL, timeout=timeout))
+    versions = []
+    for entry in payload.get("versions", []):
+        parsed = parse_chromium_version_tuple(entry.get("version"))
+        if parsed is not None:
+            versions.append(parsed)
+    if not versions:
+        return None
+    return ".".join(str(part) for part in max(versions))
+
+
+def fetch_latest_helium_tag(repo=HELIUM_REPO):
+    result = run_cmd(["gh", "api", f"repos/{repo}/releases/latest", "--jq", ".tag_name"], check=False, timeout=30)
+    if result.returncode != 0:
+        return None
+    tag = result.stdout.strip()
+    return tag or None
+
+
+def fetch_helium_chromium_version(tag, repo=HELIUM_REPO, timeout=20):
+    if not tag:
+        return None
+    url = f"https://raw.githubusercontent.com/{repo}/{tag}/chromium_version.txt"
+    return fetch_text(url, timeout=timeout).strip() or None
+
+
+def fetch_chromium_stable_releases(num=30, timeout=30):
+    payload = json.loads(fetch_text(CHROMIUM_RELEASES_URL.format(num=num), timeout=timeout))
+    releases = []
+    for entry in payload:
+        version = entry.get("version")
+        parsed = parse_chromium_version_tuple(version)
+        if parsed is not None:
+            releases.append({"version": version, "milestone": parsed[0]})
+    return releases
+
+
+def latest_release_in_milestone(releases, milestone):
+    candidates = [
+        parse_chromium_version_tuple(release["version"])
+        for release in releases
+        if release["milestone"] == milestone
+    ]
+    candidates = [candidate for candidate in candidates if candidate is not None]
+    if not candidates:
+        return None
+    return ".".join(str(part) for part in max(candidates))
+
+
+def fetch_chrome_release_posts(timeout=30):
+    payload = json.loads(fetch_text(CHROME_RELEASES_FEED_URL, timeout=timeout))
+    posts = []
+    for entry in payload.get("feed", {}).get("entry", []):
+        title = entry.get("title", {}).get("$t", "")
+        if not title.startswith(STABLE_DESKTOP_POST_TITLE):
+            continue
+        content = entry.get("content", {}).get("$t", "")
+        text = re.sub(r"<[^>]+>", " ", content)
+        versions = [
+            parse_chromium_version_tuple(match)
+            for match in CHROMIUM_VERSION_SEARCH.findall(text)
+        ]
+        versions = sorted({version for version in versions if version is not None})
+        if not versions:
+            continue
+        count_match = SECURITY_FIX_COUNT_PATTERN.search(text)
+        posts.append({
+            "version": max(versions),
+            "versions": versions,
+            "security_fixes": int(count_match.group(1).replace(",", "")) if count_match else None,
+        })
+    return posts
+
+
+def security_fixes_since(posts, pinned):
+    by_release = {}
+    for post in posts:
+        if post["security_fixes"] is None or post["version"] <= pinned:
+            continue
+        by_release[post["version"]] = max(by_release.get(post["version"], 0), post["security_fixes"])
+    releases = [
+        {"version": ".".join(str(part) for part in version), "security_fixes": count}
+        for version, count in sorted(by_release.items())
+    ]
+    return {
+        "total": sum(release["security_fixes"] for release in releases),
+        "releases": releases,
+    }
+
+
+def check_engine_chromium(repo, helium_repo=HELIUM_REPO):
+    report = {
+        "pinned_chromium_version": None,
+        "pinned_helium_tag": None,
+        "latest_chromium_version": None,
+        "latest_helium_tag": None,
+        "latest_helium_chromium_version": None,
+        "chromium_behind": None,
+        "chromium_majors_behind": None,
+        "same_major_security_patch": None,
+        "same_milestone_latest": None,
+        "security_only_patch_available": None,
+        "security_fixes_since": None,
+        "security_fix_releases": None,
+        "helium_behind": None,
+        "errors": [],
+    }
+    pins_path = repo / HELIUM_PINS_PATH
+    if pins_path.exists():
+        pins = parse_helium_pins(pins_path.read_text())
+        report["pinned_chromium_version"] = pins.get("chromium_version")
+        report["pinned_helium_tag"] = pins.get("helium_tag")
+    else:
+        report["errors"].append(f"missing {HELIUM_PINS_PATH}")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        chromium_future = pool.submit(fetch_latest_chromium_stable)
+        helium_future = pool.submit(fetch_latest_helium_tag, helium_repo)
+        releases_future = pool.submit(fetch_chromium_stable_releases)
+        posts_future = pool.submit(fetch_chrome_release_posts)
+        try:
+            report["latest_chromium_version"] = chromium_future.result()
+        except (urllib.error.URLError, OSError, ValueError, TimeoutError) as error:
+            report["errors"].append(f"chromium stable lookup failed: {error}")
+        try:
+            report["latest_helium_tag"] = helium_future.result()
+        except (subprocess.SubprocessError, OSError) as error:
+            report["errors"].append(f"helium release lookup failed: {error}")
+        try:
+            releases = releases_future.result()
+        except (urllib.error.URLError, OSError, ValueError, TimeoutError) as error:
+            releases = []
+            report["errors"].append(f"chromium release history lookup failed: {error}")
+        try:
+            posts = posts_future.result()
+        except (urllib.error.URLError, OSError, ValueError, TimeoutError) as error:
+            posts = []
+            report["errors"].append(f"chrome release notes lookup failed: {error}")
+    try:
+        report["latest_helium_chromium_version"] = fetch_helium_chromium_version(report["latest_helium_tag"], helium_repo)
+    except (urllib.error.URLError, OSError, ValueError, TimeoutError) as error:
+        report["errors"].append(f"helium chromium pin lookup failed: {error}")
+    pinned = parse_chromium_version_tuple(report["pinned_chromium_version"])
+    latest = parse_chromium_version_tuple(report["latest_chromium_version"])
+    if pinned is not None and latest is not None:
+        report["chromium_behind"] = latest > pinned
+        report["chromium_majors_behind"] = max(latest[0] - pinned[0], 0)
+        report["same_major_security_patch"] = latest[0] == pinned[0] and latest > pinned
+    if pinned is not None:
+        if not any(release["milestone"] == pinned[0] for release in releases):
+            try:
+                releases = fetch_chromium_stable_releases(num=200)
+            except (urllib.error.URLError, OSError, ValueError, TimeoutError) as error:
+                report["errors"].append(f"chromium release history fallback failed: {error}")
+        milestone_latest = latest_release_in_milestone(releases, pinned[0])
+        report["same_milestone_latest"] = milestone_latest
+        milestone_latest_parsed = parse_chromium_version_tuple(milestone_latest)
+        if milestone_latest_parsed is not None:
+            report["security_only_patch_available"] = milestone_latest_parsed > pinned
+        fixes = security_fixes_since(posts, pinned)
+        if fixes["releases"]:
+            report["security_fixes_since"] = fixes["total"]
+            report["security_fix_releases"] = fixes["releases"]
+    if report["pinned_helium_tag"] and report["latest_helium_tag"]:
+        report["helium_behind"] = parse_helium_tag(report["latest_helium_tag"]) > parse_helium_tag(report["pinned_helium_tag"])
+    return report
+
+
+def parse_helium_tag(tag):
+    parts = tag.strip().split(".")
+    try:
+        return tuple(int(part) for part in parts)
+    except ValueError:
+        return ()
+
+
 def parse_merge_tree_conflicts(stdout_text):
     lines = stdout_text.splitlines()
     if len(lines) <= 1:
@@ -140,13 +357,29 @@ def current_upstream_tag(repo):
 
 def fetch_latest_upstream_release(upstream_repo):
     result = run_cmd([
-        "gh", "release", "list",
-        "--repo", upstream_repo,
-        "--exclude-pre-releases",
-        "--limit", "30",
-        "--json", "tagName,isDraft,isPrerelease,publishedAt,name",
-    ])
-    releases = json.loads(result.stdout)
+        "gh", "api", f"repos/{upstream_repo}/releases/latest",
+        "--jq", "{tagName: .tag_name, isDraft: .draft, isPrerelease: .prerelease, publishedAt: .published_at, name: .name}",
+    ], check=False)
+    releases = []
+    if result.returncode == 0:
+        try:
+            releases = [json.loads(result.stdout)]
+        except ValueError:
+            releases = []
+    if not any(
+        parse_stable_version(release.get("tagName", "")) is not None
+        and not release.get("isDraft")
+        and not release.get("isPrerelease")
+        for release in releases
+    ):
+        result = run_cmd([
+            "gh", "release", "list",
+            "--repo", upstream_repo,
+            "--exclude-pre-releases",
+            "--limit", "30",
+            "--json", "tagName,isDraft,isPrerelease,publishedAt,name",
+        ])
+        releases = json.loads(result.stdout)
     stable = []
     for release in releases:
         if release.get("isDraft") or release.get("isPrerelease"):
@@ -204,12 +437,14 @@ def check_security_update(repo, target_tag=None, upstream_remote="upstream", ups
             "error": "No merged stable vX.Y.Z upstream tag found in HEAD",
             "recommendations": ["Inspect git history and pass the baseline tag manually before updating."],
         }
+    engine = check_engine_chromium(repo)
     if target_tag is None:
         release = fetch_latest_upstream_release(upstream_repo)
         if release is None:
             return {
                 "status": "blocked",
                 "current_tag": current_tag,
+                "engine": engine,
                 "error": f"No published stable vX.Y.Z release found in {upstream_repo}",
                 "recommendations": ["Verify GitHub CLI authentication and upstream releases."],
             }
@@ -219,6 +454,7 @@ def check_security_update(repo, target_tag=None, upstream_remote="upstream", ups
             "status": "blocked",
             "current_tag": current_tag,
             "target_tag": target_tag,
+            "engine": engine,
             "error": f"Target tag {target_tag} is not a stable vX.Y.Z release tag",
             "recommendations": ["Select a published stable vX.Y.Z release tag."],
         }
@@ -227,6 +463,7 @@ def check_security_update(repo, target_tag=None, upstream_remote="upstream", ups
             "status": "up_to_date",
             "current_tag": current_tag,
             "target_tag": target_tag,
+            "engine": engine,
             "recommendations": [f"Fork already includes {current_tag}; no security update is needed."],
         }
     target_commit = fetch_upstream_tag(repo, upstream_remote, target_tag)
@@ -307,6 +544,7 @@ def check_security_update(repo, target_tag=None, upstream_remote="upstream", ups
         "current_tag": current_tag,
         "target_tag": target_tag,
         "target_commit": target_commit,
+        "engine": engine,
         "release_name": release_meta.get("name"),
         "release_url": release_meta.get("url"),
         "published_at": release_meta.get("publishedAt"),
@@ -436,6 +674,46 @@ def format_report(payload):
         lines.append(target_line)
     if report.get("chromium_version"):
         lines.append(f"chromium: {report['chromium_version']}")
+    engine = report.get("engine")
+    if engine:
+        pinned_line = f"engine_chromium: {engine.get('pinned_chromium_version') or 'unknown'}"
+        if engine.get("pinned_helium_tag"):
+            pinned_line += f" (helium-chromium {engine['pinned_helium_tag']})"
+        lines.append(pinned_line)
+        latest_line = f"engine_chromium_latest: {engine.get('latest_chromium_version') or 'unknown'}"
+        if engine.get("chromium_behind"):
+            majors = engine.get("chromium_majors_behind") or 0
+            latest_line += f" (BEHIND, {majors} major{'s' if majors != 1 else ''})"
+            if engine.get("same_major_security_patch"):
+                latest_line += ", security patch available"
+        elif engine.get("chromium_behind") is False:
+            latest_line += " (up to date)"
+        lines.append(latest_line)
+        if engine.get("security_only_patch_available") is True:
+            lines.append(
+                f"engine_security_only: {engine['same_milestone_latest']} (same milestone, security patches only)"
+            )
+        elif engine.get("security_only_patch_available") is False:
+            lines.append(f"engine_security_only: none ({engine.get('pinned_chromium_version')} is latest in its milestone)")
+        if engine.get("security_fixes_since") is not None:
+            detail = ", ".join(
+                f"{release['version']}: {release['security_fixes']}"
+                for release in engine.get("security_fix_releases") or []
+            )
+            lines.append(
+                f"engine_security_fixes: {engine['security_fixes_since']} since {engine.get('pinned_chromium_version')}"
+                + (f" ({detail})" if detail else "")
+            )
+        helium_line = f"engine_helium_latest: {engine.get('latest_helium_tag') or 'unknown'}"
+        if engine.get("latest_helium_chromium_version"):
+            helium_line += f" on chromium {engine['latest_helium_chromium_version']}"
+        if engine.get("helium_behind"):
+            helium_line += " (newer)"
+        elif engine.get("helium_behind") is False:
+            helium_line += " (up to date)"
+        lines.append(helium_line)
+        for engine_error in engine.get("errors", []):
+            lines.append(f"engine_error: {engine_error}")
     if report.get("release_url"):
         lines.append(f"release: {report['release_url']}")
     if report.get("error"):
