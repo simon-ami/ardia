@@ -53,9 +53,9 @@ type PageProps = {
 
 export const SidebarPage = memo(function SidebarPage({ profileId, slot, paging, width, current, resting, canDock, height, rows, geometry, sharedGeometry, spots, onScrollView, onScrollY }: PageProps) {
   const windowId = useWindowId();
+  const dragPage = useDragPage(current);
   const rowLook = useSidebarRowLook();
   const pageRowLook = useMemo(() => (current ? rowLook : { ...rowLook, plainTooltip: false }), [current, rowLook]);
-  const dragPage = useDragPage(current);
   const topGap = listTopGap(useSidebarField() === "top");
   const pinnedShown = useSidebarPart("pinned");
   const newTabShown = useSidebarPart("newTab");
