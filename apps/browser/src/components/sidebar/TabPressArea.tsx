@@ -12,7 +12,7 @@ import { openTabMenu } from "../../state/sidebar/menus";
 import { clickHeldTabPress, endPressGesture, holdTabPress, pressOutTabPress, type TabPress, type TileDoubleClick } from "../../state/sidebar/heldTabPress";
 import { tabPressTag } from "../../state/tabs/tabReveal";
 import { useInSplit } from "../../state/windows/card";
-import { ContextMenuArea } from "../ui";
+import { ContextMenuArea, useOffstage } from "../ui";
 import { consentToken } from "../../state/telemetry/client";
 
 type TabPressProps = {
@@ -31,8 +31,9 @@ type TabPressProps = {
 export function TabPressArea(props: TabPressProps) {
   const press = useRef<TabPress | null>(null);
   const inSplit = useInSplit(props.tab.id);
-  const plainTooltip = useSettings((s) => !s.showTabHoverMenu);
-  return tabPressView({ ...props, press, inSplit, plainTooltip });
+  const offstage = useOffstage();
+  const plainTooltip = useSettings((s) => !s.showTabHoverMenu) && !offstage;
+  return tabPressView({ ...props, tooltip: offstage ? undefined : props.tooltip, press, inSplit, plainTooltip });
 }
 
 export function tabPressView({

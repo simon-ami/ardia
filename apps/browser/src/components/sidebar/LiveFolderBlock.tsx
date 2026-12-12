@@ -7,7 +7,7 @@ import type { LiveItem } from "../../state/live/types";
 import { usePageProfileId, useTab } from "../../state/browser/hooks";
 import { useLiveActiveTab, useLiveStrays } from "../../state/sidebar/hooks";
 import { liveFolderKeep } from "../../state/sidebar/liveRows";
-import { Badge, Button, ContextMenuArea, clippedContinuousCorners, Dot, ink, space, Symbol, useHover } from "../ui";
+import { Badge, Button, ContextMenuArea, clippedContinuousCorners, Dot, ink, space, Symbol, useHover, useTooltip } from "../ui";
 import { layout, useTheme } from "../ui/theme";
 import { useLiveColors } from "../live/tokens";
 import { TabRow } from "./TabRow";
@@ -185,10 +185,11 @@ function FolderHeader({ folderId, windowId, collapsed }: { folderId: string; win
 
 function RefreshButton({ spinning, tooltip, onPress }: { spinning: boolean; tooltip: string; onPress(): void }) {
   const theme = useTheme();
+  const tip = useTooltip(tooltip);
   if (!spinning) return <Button variant="icon" icon="arrow.clockwise" size="s" weight="semibold" onPress={onPress} tooltip={tooltip} />;
   const drawsOwnArrow = iconName("arrow.clockwise") === "arrow.clockwise";
   return (
-    <View tooltip={tooltip} style={SPINNER_BOX}>
+    <View tooltip={tip} style={SPINNER_BOX}>
       <View style={drawsOwnArrow ? SPINNER_PIVOT : undefined}>
         <RefreshSpinner>
           <Symbol name="arrow.clockwise" size={10} weight="semibold" color={theme.textSecondary} style={drawsOwnArrow ? SPINNER_GLYPH : SPINNER_GLYPH_UNSHIFTED} />

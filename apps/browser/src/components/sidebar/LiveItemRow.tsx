@@ -11,7 +11,7 @@ import { useIsActiveIn, useLiveItemTab, useLiveTabOpen, useTabAwayFromPin } from
 import type { CloseControl } from "../../state/sidebar/closeControl";
 import { noteLiveRowHide } from "../../state/telemetry/liveHides";
 import { HoverSlot } from "../ui/HoverSlot";
-import { Badge, Button, ContextMenuArea, Dot, hairline, HoverFill, ink, radius, space, Symbol, Text, useHover, withAlpha } from "../ui";
+import { Badge, Button, ContextMenuArea, Dot, hairline, HoverFill, ink, radius, space, Symbol, Text, useHover, useTooltip, withAlpha } from "../ui";
 import { curve, liftSpring } from "../ui/motion";
 import { Squish, useSquish } from "../ui/Squish";
 import { hex, layout, useTheme } from "../ui/theme";
@@ -36,6 +36,7 @@ export function LiveItemRow({ folderId, item, windowId, inStack = false }: { fol
   const tokens = useSidebarTokens();
   const { closeTabHint: closeHint, backToPinHint, quiet } = useSidebarRowLook();
   const backToPin = useHover();
+  const backToPinTip = useTooltip(withShortcut("Back to Pinned URL", backToPinHint));
   const colors = useLiveColors();
   const key = liveRowKey(folderId, item.id);
   const profileId = usePageProfileId();
@@ -91,7 +92,7 @@ export function LiveItemRow({ folderId, item, windowId, inStack = false }: { fol
                   {resettable ? (
                     <Pressable
                       onPress={() => tabId && returnLiveTab(tabId)}
-                      tooltip={withShortcut("Back to Pinned URL", backToPinHint)}
+                      tooltip={backToPinTip}
                       accessibilityRole="button"
                       accessibilityLabel="Back to Pinned URL"
                     >
@@ -197,6 +198,9 @@ const COMPLETION_LABEL = { marginRight: space.xs } as const;
 
 function Trailing({ item, completion, colors }: { item: LiveItem; completion: CompletedItem["state"] | null; colors: LiveColors }): ReactNode {
   const theme = useTheme();
+  const badge = item.pr ? prBadge(item.pr) : null;
+  const spec = badge ? BADGES[badge] : null;
+  const tip = useTooltip(spec?.tip);
   if (completion) {
     return (
       <Text size="caption" weight="medium" color={colors[COMPLETION_GLYPH[completion].color]} style={COMPLETION_LABEL}>
@@ -204,11 +208,9 @@ function Trailing({ item, completion, colors }: { item: LiveItem; completion: Co
       </Text>
     );
   }
-  const badge = item.pr ? prBadge(item.pr) : null;
-  if (!badge) return null;
-  const spec = BADGES[badge];
+  if (!spec) return null;
   return (
-    <View tooltip={spec.tip} style={{ width: TAB_ROW.closeSlot, height: TAB_ROW.closeSlot, alignItems: "center", justifyContent: "center" }}>
+    <View tooltip={tip} style={{ width: TAB_ROW.closeSlot, height: TAB_ROW.closeSlot, alignItems: "center", justifyContent: "center" }}>
       {spec.symbol ? (
         <Symbol name={spec.symbol} size={11} weight="semibold" color={colors[spec.color]} style={{ width: 16, height: 16 }} />
       ) : (

@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { Animated, ScrollView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { switchOn } from "../../state/app/switches";
-import { ContextMenuArea, space, WindowDragRegion } from "../ui";
+import { ContextMenuArea, Offstage, space, WindowDragRegion } from "../ui";
 import { layout } from "../ui/theme";
 import { SidebarInk } from "./SidebarTextScope";
 import { ThemeScope } from "../window/ThemeScope";
@@ -28,6 +28,7 @@ import { noteNewTabDocked } from "../../state/telemetry/sidebarScrollCounts";
 import { PageRows } from "./PageRows";
 import { NewTabRow } from "./NewTabRow";
 import { SelectedRowPill, useSelectedRowAway } from "./SelectedRowPill";
+import { SidebarRowLookContext, useSidebarRowLook } from "./rowLook";
 import { withOverscan, type ListViewport } from "./listViewport";
 
 const NONE: string[] = [];
@@ -52,6 +53,8 @@ type PageProps = {
 
 export const SidebarPage = memo(function SidebarPage({ profileId, slot, paging, width, current, resting, canDock, height, rows, geometry, sharedGeometry, spots, onScrollView, onScrollY }: PageProps) {
   const windowId = useWindowId();
+  const rowLook = useSidebarRowLook();
+  const pageRowLook = useMemo(() => (current ? rowLook : { ...rowLook, plainTooltip: false }), [current, rowLook]);
   const dragPage = useDragPage(current);
   const topGap = listTopGap(useSidebarField() === "top");
   const pinnedShown = useSidebarPart("pinned");
@@ -180,7 +183,9 @@ export const SidebarPage = memo(function SidebarPage({ profileId, slot, paging, 
       style={{ position: "absolute", top: 0, bottom: 0, left: 0, width, display: resting ? "none" : "flex", ...pageStyle }}
     >
       <PageProfileContext.Provider value={profileId}>
-        <ThemeScope page>
+        <Offstage.Provider value={!current}>
+          <SidebarRowLookContext.Provider value={pageRowLook}>
+            <ThemeScope page>
           <SidebarInk>
             {dragPage(
               <>
@@ -256,7 +261,9 @@ export const SidebarPage = memo(function SidebarPage({ profileId, slot, paging, 
               </>,
             )}
           </SidebarInk>
-        </ThemeScope>
+            </ThemeScope>
+          </SidebarRowLookContext.Provider>
+        </Offstage.Provider>
       </PageProfileContext.Provider>
     </Animated.View>
   );
