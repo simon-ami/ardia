@@ -84,6 +84,81 @@ class SecurityUpdateTests(unittest.TestCase):
         ini = "[chromium]\nversion = 158.0.8127.107\ncommit = abc\n"
         self.assertEqual(SU.parse_chromium_version(ini), "158.0.8127.107")
 
+    def test_parse_chromium_version_tuple(self):
+        self.assertEqual(SU.parse_chromium_version_tuple("158.0.8127.107"), (158, 0, 8127, 107))
+        self.assertIsNone(SU.parse_chromium_version_tuple("158.0.8127"))
+        self.assertIsNone(SU.parse_chromium_version_tuple(None))
+
+    def test_parse_helium_pins(self):
+        ini = "[chromium]\nversion = 158.0.8127.107\n\n[helium-chromium]\ntag = 0.22.6\n"
+        self.assertEqual(
+            SU.parse_helium_pins(ini),
+            {"chromium_version": "158.0.8127.107", "helium_tag": "0.22.6"},
+        )
+
+    def test_format_report_engine_lag(self):
+        report = {
+            "status": "up_to_date",
+            "current_tag": "v0.2.50",
+            "target_tag": "v0.2.50",
+            "engine": {
+                "pinned_chromium_version": "158.0.8127.107",
+                "pinned_helium_tag": "0.22.6",
+                "latest_chromium_version": "160.0.8195.19",
+                "latest_helium_tag": "0.23.1",
+                "latest_helium_chromium_version": "159.0.8154.58",
+                "chromium_behind": True,
+                "chromium_majors_behind": 2,
+                "same_major_security_patch": False,
+                "helium_behind": True,
+                "errors": [],
+            },
+            "recommendations": [],
+        }
+        output = SU.format_report(report)
+        self.assertIn("engine_chromium: 158.0.8127.107 (helium-chromium 0.22.6)", output)
+        self.assertIn("engine_chromium_latest: 160.0.8195.19 (BEHIND, 2 majors)", output)
+        self.assertIn("engine_helium_latest: 0.23.1 on chromium 159.0.8154.58 (newer)", output)
+
+    def test_latest_release_in_milestone(self):
+        releases = [
+            {"version": "158.0.8127.107", "milestone": 158},
+            {"version": "158.0.8127.110", "milestone": 158},
+            {"version": "159.0.8154.58", "milestone": 159},
+        ]
+        self.assertEqual(SU.latest_release_in_milestone(releases, 158), "158.0.8127.110")
+        self.assertIsNone(SU.latest_release_in_milestone(releases, 157))
+
+    def test_security_fixes_since_pinned(self):
+        pinned = (158, 0, 8127, 107)
+        posts = [
+            {"version": (158, 0, 8127, 107), "versions": [(158, 0, 8127, 107)], "security_fixes": 229},
+            {"version": (159, 0, 8154, 59), "versions": [(159, 0, 8154, 58), (159, 0, 8154, 59)], "security_fixes": 273},
+            {"version": (160, 0, 8195, 19), "versions": [(160, 0, 8195, 19)], "security_fixes": None},
+        ]
+        result = SU.security_fixes_since(posts, pinned)
+        self.assertEqual(result["total"], 273)
+        self.assertEqual(result["releases"], [{"version": "159.0.8154.59", "security_fixes": 273}])
+
+    def test_format_report_security_only_patch(self):
+        report = {
+            "status": "up_to_date",
+            "engine": {
+                "pinned_chromium_version": "158.0.8127.107",
+                "chromium_behind": True,
+                "chromium_majors_behind": 2,
+                "same_milestone_latest": "158.0.8127.110",
+                "security_only_patch_available": True,
+                "security_fixes_since": 273,
+                "security_fix_releases": [{"version": "159.0.8154.58", "security_fixes": 273}],
+                "errors": [],
+            },
+            "recommendations": [],
+        }
+        output = SU.format_report(report)
+        self.assertIn("engine_security_only: 158.0.8127.110 (same milestone, security patches only)", output)
+        self.assertIn("engine_security_fixes: 273 since 158.0.8127.107 (159.0.8154.58: 273)", output)
+
     def test_find_prebuilt_engine_row(self):
         tsv = "aaa\tengine-aaa\tsha1\nd3692209aec4533d73b4f55307bbfe8adedfda5b\tengine-d3692209aec4\tsha2\n"
         self.assertEqual(

@@ -27,7 +27,8 @@ For copies, name what stays shared and what becomes independent.
 ### Security-update fast path (React Native / Chromium engine)
 
 1. When the user asks to check for or apply a security update, run `python3 scripts/personal/security-update.py check` first. It is read-only and checks the newest published stable `vX.Y.Z` release against three gates: pure engine/security `scope` (no GPUI/Rust or UI/custom-feature changes), zero-conflict `merge`, and a downloadable macOS `prebuilt_engine` asset.
-2. Report the script output first (status, target tag/commit, Chromium version, gate results, any newly added upstream workflows, and recommendations). Do not start fixing blockers, resolving conflicts, building, installing, or pushing automatically; ask the user how to proceed first.
+   It also compares the engine pins on `HEAD` (`engine/patches/build/helium-pins.ini`) with the latest stable Chromium and the latest `imputnet/helium-chromium` release, so engine lag is reported even when the fork itself is up to date. `engine_security_only` shows a newer patch in the same milestone (security fixes only); `engine_security_fixes` sums the Chrome Releases "security fixes" counts of later stable milestones.
+2. Report the script output first (status, target tag/commit, Chromium version, the `engine_*` lag lines, gate results, any newly added upstream workflows, and recommendations). Do not start fixing blockers, resolving conflicts, building, installing, or pushing automatically; ask the user how to proceed first.
 3. Once the user approves an eligible update, run `python3 scripts/personal/security-update.py apply` to merge onto `update/upstream-<version>` and run the personal unit tests, then proceed with local build/sign/install and PR delivery. After pushing, run `python3 scripts/personal/security-update.py disable-upstream-workflows` if the release added new upstream workflows.
 
 ### Full upstream update

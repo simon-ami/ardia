@@ -10,7 +10,7 @@ import { useTabHasBadges } from "../../state/media/tabBadges";
 import { muteTitle } from "../../state/tabs/mute";
 import { usePictureInPicture } from "../../state/media/media";
 import { HoverSlot } from "../ui/HoverSlot";
-import { ActivitySpinner, continuousCorners, FadeLabel, HoverSwap, ink, OutsidePressArea, radius, sidebarFont, sidebarLineHeight, space, Symbol, typeFace, useHover, withAlpha } from "../ui";
+import { ActivitySpinner, continuousCorners, FadeLabel, HoverSwap, ink, OutsidePressArea, radius, sidebarFont, sidebarLineHeight, space, Symbol, typeFace, useHover, useTooltip, withAlpha } from "../ui";
 import { isPinnedRow, tabTitle } from "../../state/browser/model";
 import { awayFromPin, rowAwayTitle } from "../../state/pins/organize";
 import { hidesRowIcon } from "../../state/pins/rowIcons";
@@ -89,6 +89,7 @@ export const TabRow = memo(function TabRow({
   const [moved, movedRef] = useShift(shift, useCallback((v: View | null) => registerRow(windowId, tabId, v), [windowId, tabId]));
   const backToPin = useHover();
   const { backToPinHint, quiet, plainTooltip } = useSidebarRowLook();
+  const backToPinTip = useTooltip(withShortcut("Back to Pinned URL", backToPinHint));
   const press = useRef<TabPress | null>(null);
   const unread = useTabUnread(tabId);
   const badged = useTabHasBadges(tabId);
@@ -123,7 +124,7 @@ export const TabRow = memo(function TabRow({
               {resettable ? (
                 <Pressable
                   onPress={() => returnToPinnedUrl(shown.id)}
-                  tooltip={withShortcut("Back to Pinned URL", backToPinHint)}
+                  tooltip={backToPinTip}
                   accessibilityRole="button"
                   accessibilityLabel="Back to Pinned URL"
                 >
@@ -148,7 +149,7 @@ export const TabRow = memo(function TabRow({
               )}
             </View>
     );
-  }, [tab, badged, iconMarks, quiet, resettable, resetting, textOnly, backToPinHint, resetInk, backToPin.hoverProps]);
+  }, [tab, badged, iconMarks, quiet, resettable, resetting, textOnly, backToPinTip, resetInk, backToPin.hoverProps]);
   if (!tab) return null;
   const title = resetting ? "Back to Pinned URL" : tab.customTitle ? tabTitle(tab) : titleWithoutUnread(tabTitle(tab), unread);
   const away = resettable && !resetting ? rowAwayTitle(tab) : null;
@@ -211,6 +212,7 @@ const SINGLE = (tabId: string) => singles.get(tabId) ?? (singles.set(tabId, [tab
 const NO_SLOT = { display: "none" } as const;
 
 function StatusIconButton({ icon, color, tooltip, onPress }: { icon: string; color: string; tooltip: string; onPress: (event: GestureResponderEvent) => void }) {
+  const tip = useTooltip(tooltip);
   const pressMotion = usePressScaleMotion(true, buttonMotion.iconPressScale);
   const scaleStyle = pressMotion.scale ? { transform: [{ scale: pressMotion.scale }] } : undefined;
   const glyphFrame = { width: ROW_GLYPH.wide, height: ROW_GLYPH.box, alignItems: "center", justifyContent: "center" } as const;
@@ -220,7 +222,7 @@ function StatusIconButton({ icon, color, tooltip, onPress }: { icon: string; col
       onPressIn={pressMotion.onPressIn}
       onPressOut={pressMotion.onPressOut}
       style={{ marginLeft: space.s }}
-      tooltip={tooltip}
+      tooltip={tip}
       accessibilityRole="button"
       accessibilityLabel={tooltip}
     >
