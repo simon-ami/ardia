@@ -24,6 +24,9 @@ For copies, name what stays shared and what becomes independent.
 
 ## Upstream update
 
+**Stay on React Native.** Do not merge releases that move the Mac app to GPUI/Rust (`v0.2.51` and later).
+The fork takes security and engine fixes only; revisit the migration only when the owner asks.
+
 ### Security-update fast path (React Native / Chromium engine)
 
 1. When the user asks to check for or apply a security update, run `python3 scripts/personal/security-update.py check` first. It is read-only and checks the newest published stable `vX.Y.Z` release against three gates: pure engine/security `scope` (no GPUI/Rust or UI/custom-feature changes), zero-conflict `merge`, and a downloadable macOS `prebuilt_engine` asset.
