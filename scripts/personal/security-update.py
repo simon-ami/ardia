@@ -715,8 +715,9 @@ def format_report(payload):
                 for release in engine.get("security_fix_releases") or []
             )
             lines.append(
-                f"engine_security_fixes: {engine['security_fixes_since']} since {engine.get('pinned_chromium_version')}"
-                + (f" ({detail})" if detail else "")
+                f"engine_security_fixes: {engine['security_fixes_since']} Chromium security fixes in newer milestones "
+                f"since {engine.get('pinned_chromium_version')} (Chrome release notes"
+                + (f"; {detail})" if detail else ")")
             )
         helium_line = f"engine_helium_latest: {engine.get('latest_helium_tag') or 'unknown'}"
         if engine.get("latest_helium_chromium_version"):
