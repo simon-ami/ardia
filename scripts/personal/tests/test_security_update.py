@@ -157,7 +157,11 @@ class SecurityUpdateTests(unittest.TestCase):
         }
         output = SU.format_report(report)
         self.assertIn("engine_security_only: 158.0.8127.110 (same milestone, security patches only)", output)
-        self.assertIn("engine_security_fixes: 273 since 158.0.8127.107 (159.0.8154.58: 273)", output)
+        self.assertIn(
+            "engine_security_fixes: 273 Chromium security fixes in newer milestones since 158.0.8127.107 "
+            "(Chrome release notes; 159.0.8154.58: 273)",
+            output,
+        )
 
     def test_find_prebuilt_engine_row(self):
         tsv = "aaa\tengine-aaa\tsha1\nd3692209aec4533d73b4f55307bbfe8adedfda5b\tengine-d3692209aec4\tsha2\n"

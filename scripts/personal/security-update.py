@@ -403,7 +403,10 @@ def fetch_release_metadata(upstream_repo, tag):
 
 
 def fetch_upstream_tag(repo, upstream_remote, tag):
-    run_cmd(["git", "-C", repo, "fetch", upstream_remote, "tag", tag, "--no-tags"], timeout=120)
+    try:
+        run_cmd(["git", "-C", repo, "fetch", upstream_remote, "tag", tag, "--no-tags"], timeout=120)
+    except subprocess.TimeoutExpired:
+        return None
     return run_cmd(["git", "-C", repo, "rev-parse", f"{tag}^{{commit}}"]).stdout.strip()
 
 
@@ -467,6 +470,17 @@ def check_security_update(repo, target_tag=None, upstream_remote="upstream", ups
             "recommendations": [f"Fork already includes {current_tag}; no security update is needed."],
         }
     target_commit = fetch_upstream_tag(repo, upstream_remote, target_tag)
+    if target_commit is None:
+        return {
+            "status": "blocked",
+            "current_tag": current_tag,
+            "target_tag": target_tag,
+            "engine": engine,
+            "error": f"Fetching {target_tag} from {upstream_remote} timed out after 120s",
+            "recommendations": [
+                "Run `git fetch upstream tag <tag> --no-tags` with more time (slow network or a large new history), then rerun the check."
+            ],
+        }
     release_meta = fetch_release_metadata(upstream_repo, target_tag)
     changed_files = [
         line for line in run_cmd(["git", "-C", repo, "diff", "--name-only", f"{current_tag}..{target_tag}"]).stdout.splitlines()
@@ -701,8 +715,9 @@ def format_report(payload):
                 for release in engine.get("security_fix_releases") or []
             )
             lines.append(
-                f"engine_security_fixes: {engine['security_fixes_since']} since {engine.get('pinned_chromium_version')}"
-                + (f" ({detail})" if detail else "")
+                f"engine_security_fixes: {engine['security_fixes_since']} Chromium security fixes in newer milestones "
+                f"since {engine.get('pinned_chromium_version')} (Chrome release notes"
+                + (f"; {detail})" if detail else ")")
             )
         helium_line = f"engine_helium_latest: {engine.get('latest_helium_tag') or 'unknown'}"
         if engine.get("latest_helium_chromium_version"):
